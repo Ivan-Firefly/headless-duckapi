@@ -25,6 +25,8 @@ import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -90,6 +92,9 @@ public class MainActivity extends Activity {
     ScrollView scroller;
     Button modelBtn;
     Button effortBtn;
+    EditText inputEdit;
+    Button sendLocalBtn;
+    Button sendServerBtn;
     Button micLocal;
     Button micServer;
     Button clearBtn;
@@ -229,8 +234,49 @@ public class MainActivity extends Activity {
         scroller.addView(chat);
         LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        cardLp.bottomMargin = dp(round ? 6 : 10);
+        cardLp.bottomMargin = dp(round ? 6 : 8);
         root.addView(scroller, cardLp);
+
+        // 3.5. Ввод с клавиатуры (на круглых часах скрываем)
+        if (!round) {
+            LinearLayout typeRow = new LinearLayout(this);
+            typeRow.setGravity(Gravity.CENTER_VERTICAL);
+            typeRow.setPadding(0, 0, 0, dp(6));
+
+            inputEdit = new EditText(this);
+            inputEdit.setHint(L.t("Сообщение…", "Message…"));
+            inputEdit.setTextColor(COL_TEXT_PRI);
+            inputEdit.setHintTextColor(COL_TEXT_SEC);
+            inputEdit.setTextSize(13.5f);
+            inputEdit.setSingleLine(true);
+            inputEdit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+            inputEdit.setImeOptions(EditorInfo.IME_ACTION_SEND);
+            inputEdit.setBackground(roundRect(COL_SURFACE, dp(18)));
+            inputEdit.setPadding(dp(12), dp(8), dp(12), dp(8));
+            inputEdit.setOnEditorActionListener((v, actionId, event) -> {
+                if (actionId == EditorInfo.IME_ACTION_SEND) {
+                    sendTyped(lastRequestMode == REQ_SPEECH_SERVER ? REQ_SPEECH_SERVER : REQ_SPEECH_LOCAL);
+                    return true;
+                }
+                return false;
+            });
+            LinearLayout.LayoutParams eLp = new LinearLayout.LayoutParams(0, dp(40), 1f);
+            eLp.rightMargin = dp(6);
+            typeRow.addView(inputEdit, eLp);
+
+            sendLocalBtn = pillButton(L.t("В ЧАСЫ", "LOCAL"), COL_LOCAL_BG, COL_LOCAL_FG, 11, true);
+            sendLocalBtn.setOnClickListener(v -> sendTyped(REQ_SPEECH_LOCAL));
+            LinearLayout.LayoutParams slLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
+            slLp.rightMargin = dp(4);
+            typeRow.addView(sendLocalBtn, slLp);
+
+            sendServerBtn = pillButton(L.t("СЕРВЕР", "SRV"), COL_SERVER_BG, COL_SERVER_FG, 11, true);
+            sendServerBtn.setOnClickListener(v -> sendTyped(REQ_SPEECH_SERVER));
+            typeRow.addView(sendServerBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
+
+            root.addView(typeRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
 
         // 4. Главные кнопки (мягкие круглые пилюли)
         LinearLayout micRow = new LinearLayout(this);
@@ -294,6 +340,31 @@ public class MainActivity extends Activity {
 
         setContentView(root);
         refreshControls();
+    }
+
+    void sendTyped(int mode) {
+        if (busy || inputEdit == null) return;
+        String q = inputEdit.getText().toString().trim();
+        if (q.isEmpty()) return;
+        inputEdit.setText("");
+        hideKeyboard(inputEdit);
+        if (mode == REQ_SPEECH_SERVER) {
+            if (Prefs.getServerUrl().isEmpty()) {
+                setStatus(L.t("Укажи Server URL в настройках.", "Set Server URL in Settings."));
+                showSettingsDialog();
+                return;
+            }
+            askServer(q);
+        } else {
+            askLocal(q);
+        }
+    }
+
+    void hideKeyboard(View v) {
+        try {
+            InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null && v != null) imm.hideSoftInputFromWindow(v.getWindowToken(), 0);
+        } catch (Throwable ignore) { }
     }
 
     void onMicServerClick() {
@@ -970,6 +1041,10 @@ public class MainActivity extends Activity {
             boolean hasSrv = !Prefs.getServerUrl().isEmpty();
             micServer.setAlpha(busy ? 0.55f : (hasSrv ? 1f : 0.72f));
         }
+        if (sendServerBtn != null) {
+            boolean hasSrv = !Prefs.getServerUrl().isEmpty();
+            sendServerBtn.setAlpha(busy ? 0.55f : (hasSrv ? 1f : 0.72f));
+        }
 
         if (ttsBtn != null) {
             ttsBtn.style(
@@ -1184,6 +1259,15 @@ public class MainActivity extends Activity {
     void setBusy(boolean b) {
         runOnUiThread(() -> {
             busy = b;
+            if (inputEdit != null) inputEdit.setEnabled(!b);
+            if (sendLocalBtn != null) {
+                sendLocalBtn.setEnabled(!b);
+                sendLocalBtn.setAlpha(b ? 0.55f : 1f);
+            }
+            if (sendServerBtn != null) {
+                sendServerBtn.setEnabled(!b);
+                sendServerBtn.setAlpha(b ? 0.55f : 1f);
+            }
             micLocal.setEnabled(!b);
             micServer.setEnabled(!b);
             micLocal.setAlpha(b ? 0.55f : 1f);
